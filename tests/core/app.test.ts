@@ -3,7 +3,7 @@ import http from 'node:http'
 import { join } from 'node:path'
 import { renderFile } from 'eta'
 import { makeFetch } from 'supertest-fetch'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { App, type Request, type Response } from '../../packages/app/src/index'
 import { View } from '../../packages/app/src/view'
 import type { RouterMethod } from '../../packages/router/src'
@@ -1045,6 +1045,30 @@ describe('Subapps', () => {
     const fetch = makeFetch(server)
     await fetch('/%').expect(400, 'Bad Request')
   })
+  it('forwards non-URIError param errors to the error handler', async () => {
+    const app = new App()
+
+    app.get('/:id', (req, res) => res.send(req.params))
+
+    const middleware = app.middleware[app.middleware.length - 1]
+
+    middleware.regex = {
+      keys: [],
+      pattern: {
+        test: () => true,
+        exec: () => {
+          throw new TypeError('boom')
+        }
+      }
+    } as unknown as typeof middleware.regex
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const fetch = makeFetch(app.listen())
+    await fetch('/123').expect(500, 'boom')
+
+    consoleError.mockRestore()
+  })
   it('short-circuits HEAD requests with 204 when chain falls through', async () => {
     const app = new App()
     app.use((_req, _res, next) => next?.())
@@ -1413,6 +1437,67 @@ describe('Template engines', () => {
 
       expect(view.root).toBe(root)
       expect(view.path).toBe(join(root, 'index.eta'))
+    })
+
+    it('View constructor accepts a default engine with a leading dot', () => {
+      const root = `${process.cwd()}/tests/fixtures/views`
+      const view = new View('index', {
+        defaultEngine: '.eta',
+        root,
+        engines: { '.eta': renderFile as never }
+      })
+
+      expect(view.ext).toBe('.eta')
+      expect(view.path).toBe(join(root, 'index.eta'))
+    })
+
+    it('View constructor looks up index files inside a directory', () => {
+      const root = `${process.cwd()}/tests/fixtures/index`
+      const view = new View('md', {
+        defaultEngine: 'md',
+        root,
+        engines: { '.md': renderFile as never }
+      })
+
+      expect(view.path).toBe(join(root, 'md', 'index.md'))
+    })
+
+    it('View constructor searches every root in order', () => {
+      const root1 = `${process.cwd()}/tests/fixtures/views/root1`
+      const root2 = `${process.cwd()}/tests/fixtures/views/root2`
+      const view = new View('home.eta', {
+        defaultEngine: 'eta',
+        root: [root1, root2],
+        engines: { '.eta': renderFile as never }
+      })
+
+      expect(view.path).toBe(join(root2, 'home.eta'))
+    })
+
+    it('View constructor throws when no engine matches the extension', () => {
+      expect(
+        () =>
+          new View('index.eta', {
+            root: `${process.cwd()}/tests/fixtures/views`,
+            engines: { '.pug': renderFile as never }
+          })
+      ).toThrow('No engine was found for .eta')
+    })
+
+    it('View render delegates to the resolved engine', () => {
+      const root = `${process.cwd()}/tests/fixtures/views`
+      const engine = vi.fn((_path, _data, _opts, cb: (err: Error | null, html: unknown) => void) => cb(null, 'html'))
+      const view = new View('index.eta', {
+        defaultEngine: 'eta',
+        root,
+        engines: { '.eta': engine as never }
+      })
+
+      const cb = vi.fn()
+      view.render({}, { name: 'v1rtl' }, cb)
+
+      expect(engine).toHaveBeenCalledWith(join(root, 'index.eta'), { name: 'v1rtl' }, {}, cb)
+      expect(cb).toHaveBeenCalledWith(null, 'html')
     })
 
     it('View constructor defaults root to [] when opts.root is omitted', () => {

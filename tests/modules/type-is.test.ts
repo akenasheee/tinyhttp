@@ -61,4 +61,13 @@ describe('typeIs', () => {
   it('should return the same type as input if the type is not normalized', () => {
     expect(typeIs('text/html', 'file.html')).toBe('file.html')
   })
+  it('should return false for an extension with no known mime type', () => {
+    expect(typeIs('text/html', 'notarealextension')).toBe(false)
+  })
+  it('should ignore content type parameters when matching', () => {
+    expect(typeIs('text/html; charset=utf-8', 'html')).toBe('html')
+  })
+  it('should match a subtype wildcard', () => {
+    expect(typeIs('text/html', 'text/*')).toBe('text/html')
+  })
 })
