@@ -794,4 +794,18 @@ describe('Request properties', () => {
 
     await fetch('/', { headers: { 'If-None-Match': etag, 'Cache-Control': 'max-age=3600' } }).expectStatus(304)
   })
+  it('req.stale is the inverse of req.fresh', async () => {
+    const etag = '"123"'
+    const { fetch } = InitAppAndTest((req, res) => {
+      res.set('ETag', etag)
+      // res.send would answer 304 for a fresh request, so respond directly
+      res.end(`${req.fresh}:${req.stale}`)
+    })
+
+    await fetch('/', { headers: { 'If-None-Match': etag, 'Cache-Control': 'max-age=3600' } }).expect(200, 'true:false')
+    await fetch('/', { headers: { 'If-None-Match': '"456"', 'Cache-Control': 'max-age=3600' } }).expect(
+      200,
+      'false:true'
+    )
+  })
 })
